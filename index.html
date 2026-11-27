@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cagnotte à insultes</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#14161c;color:#eee;max-width:760px;margin:0 auto;padding:20px}
+  h1{text-align:center}
+  .total{text-align:center;font-size:2.2em;color:#ffd24a;margin:10px 0 24px}
+  form,table,.panel{background:#1f232d;border-radius:12px;padding:14px;width:100%;box-sizing:border-box}
+  form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  input,select,button{padding:10px;border-radius:8px;border:0;font-size:1em}
+  input{flex:1;min-width:100px}
+  button{background:#ff4d4d;color:#fff;cursor:pointer;font-weight:bold}
+  button.undo{background:#3a4152;display:block;margin:0 auto 24px}
+  button.x,button.grey{padding:4px 10px;background:#3a4152}
+  button.save{background:#2e9e5b;padding:4px 10px}
+  button:disabled{opacity:.4;cursor:default}
+  table{border-collapse:collapse}
+  th,td{padding:8px;text-align:left;border-bottom:1px solid #333}
+  h2{margin-top:28px}
+  small{color:#888}
+  .top{display:flex;justify-content:space-between}
+  .top button{background:none;color:#888;font-size:.8em;padding:0}
+  .panel{border:2px solid #ffd24a;margin-top:28px;display:none}
+  .panel input{padding:6px;min-width:60px;background:#14161c;color:#eee;width:100%}
+  .panel td{padding:4px}
+  .panel .row{display:flex;gap:8px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="top">
+  <button id="logout">🔑 Changer de code</button>
+  <button id="adminBtn">🔧 Mode admin</button>
+</div>
+<h1>🤬 Cagnotte à insultes</h1>
+<div class="total" id="total">0 €</div>
+
+<form id="form">
+  <input id="nom" placeholder="Qui a insulté ?" maxlength="30" required>
+  <input id="motif" placeholder="Motif (facultatif)" maxlength="100">
+  <select id="montant">
+    <option value="0.5">0,50 € (petit mot)</option>
+    <option value="1" selected>1 € (insulte)</option>
+    <option value="2">2 € (grosse insulte)</option>
+    <option value="5">5 € (légendaire)</option>
+  </select>
+  <button type="submit">Ajouter</button>
+</form>
+<button class="undo" id="undo" disabled>↩️ Annuler ma dernière entrée</button>
+
+<h2>🏆 Classement</h2>
+<table>
+  <thead><tr><th>#</th><th>Nom</th><th>Insultes</th><th>Total</th></tr></thead>
+  <tbody id="scores"></tbody>
+</table>
+
+<h2>🕒 Dernières insultes</h2>
+<table>
+  <thead><tr><th>Nom</th><th>Motif</th><th>Montant</th><th></th></tr></thead>
+  <tbody id="recent"></tbody>
+</table>
+<small>Mise à jour toutes les 10 s. Annulation simple possible pendant 10 minutes.</small>
+
+<div class="panel" id="panel">
+  <h2 style="margin-top:0">🔧 Administration</h2>
+  <div class="row">
+    <input id="newCode" placeholder="Nouveau code d'accès collègues">
+    <button class="save" id="changeCode">Changer</button>
+    <button class="grey" id="quitAdmin">Quitter</button>
+  </div>
+  <small>Modifiez un champ puis cliquez sur 💾. Renommer permet de fusionner les fautes de frappe (ex. « jean » et « Jean »).</small>
+  <table style="padding:0;margin-top:8px">
+    <thead><tr><th>Nom</th><th>Motif</th><th>€</th><th></th></tr></thead>
+    <tbody id="adminRows"></tbody>
+  </table>
+</div>
+
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = "https://ttypjmxaapurhqjdyfhq.supabase.co";
+const SUPABASE_KEY = "sb_publishable_bZk4-Z5VMTjy52J5ZWkwyg_VPHnuT8T";
+
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = id => document.getElementById(id);
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const eur = n => Number(n).toLocaleString("fr-FR", {
+  style: "currency",
+  currency: "EUR"
+});
+
+const getCode = () => {
+  let c = localStorage.getItem("code");
+
+  if (!c) {
+    c = prompt("Code d'accès :");
+    if (c) localStorage.setItem("code", c.trim());
+  }
+
+  return c ? c.trim() : null;
+};
+
+const mine = () => JSON.parse(localStorage.getItem("mesIds") || "[]");
+const saveMine = a => localStorage.setItem("mesIds", JSON.stringify(a.slice(-20)));
+const adminCode = () => sessionStorage.getItem("admin");
+
+function handleError(error) {
+  if (/Code invalide/.test(error.message)) {
+    localStorage.removeItem("code");
+  }
+
+  if (/Code admin invalide/.test(error.message)) {
+    sessionStorage.removeItem("admin");
+    $("panel").style.display = "none";
+  }
+
+  alert(error.message);
+}
+
+async function remove(id) {
+  const code = getCode();
+  if (!code) return;
+
+  const { error } = await db.rpc("annuler_insulte", {
+    p_code: code,
+    p_id: id
+  });
+
+  if (error) return handleError(error);
+
+  saveMine(mine().filter(x => x !== id));
+  load(true);
+}
+
+function renderAdmin(data) {
+  $("panel").style.display = "block";
+
+  $("adminRows").innerHTML = data.slice(0, 200).map(r => `
+    <tr data-id="${r.id}">
+      <td><input class="f-nom" value="${esc(r.nom)}" maxlength="30"></td>
+      <td><input class="f-motif" value="${esc(r.motif)}" maxlength="100"></td>
+      <td style="width:70px">
+        <input class="f-montant" type="number" step="0.5" min="0.5" max="20" value="${r.montant}">
+      </td>
+      <td style="white-space:nowrap">
+        <button class="save" data-act="save">💾</button>
+        <button class="x" data-act="del">🗑</button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+async function load(force = false) {
+  const { data, error } = await db
+    .from("insultes")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(5000);
+
+  if (error) return console.error(error);
+
+  const map = {};
+  let total = 0;
+
+  for (const r of data) {
+    const key = r.nom.trim().toLowerCase();
+
+    map[key] ??= {
+      nom: r.nom.trim(),
+      count: 0,
+      sum: 0
+    };
+
+    map[key].count++;
+    map[key].sum += Number(r.montant);
+    total += Number(r.montant);
+  }
+
+  $("total").textContent = eur(total);
+
+  const medals = ["🥇", "🥈", "🥉"];
+
+  $("scores").innerHTML = Object.values(map)
+    .sort((a, b) => b.sum - a.sum)
+    .map((p, i) => `
+      <tr>
+        <td>${medals[i] ?? i + 1}</td>
+        <td>${esc(p.nom)}</td>
+        <td>${p.count}</td>
+        <td>${eur(p.sum)}</td>
+      </tr>
+    `).join("");
+
+  const now = Date.now();
+
+  $("recent").innerHTML = data.slice(0, 10).map(r => {
+    const ok = now - new Date(r.created_at).getTime() < 10 * 60 * 1000;
+
+    return `
+      <tr>
+        <td>${esc(r.nom)}</td>
+        <td>${esc(r.motif)}</td>
+        <td>${eur(r.montant)}</td>
+        <td>${ok ? `<button class="x" data-id="${r.id}" title="Annuler">✖</button>` : ""}</td>
+      </tr>
+    `;
+  }).join("");
+
+  document.querySelectorAll("#recent button.x").forEach(b => {
+    b.onclick = () => {
+      if (confirm("Annuler cette entrée ?")) remove(Number(b.dataset.id));
+    };
+  });
+
+  const ids = new Set(data.map(r => r.id));
+  const valid = mine().filter(id => ids.has(id));
+
+  saveMine(valid);
+  $("undo").disabled = valid.length === 0;
+
+  if (adminCode() && (force || !$("panel").contains(document.activeElement))) {
+    renderAdmin(data);
+  }
+}
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+
+  const code = getCode();
+  if (!code) return;
+
+  const nom = $("nom").value.trim();
+  const motif = $("motif").value.trim();
+  const montant = parseFloat($("montant").value);
+
+  if (!nom) return;
+
+  const { data, error } = await db.rpc("ajouter_insulte", {
+    p_code: code,
+    p_nom: nom,
+    p_motif: motif,
+    p_montant: montant
+  });
+
+  if (error) return handleError(error);
+
+  saveMine([...mine(), data]);
+  $("motif").value = "";
+  load(true);
+});
+
+$("undo").onclick = () => {
+  const ids = mine();
+  if (ids.length) remove(ids[ids.length - 1]);
+};
+
+$("logout").onclick = () => {
+  localStorage.removeItem("code");
+  getCode();
+};
+
+$("adminBtn").onclick = async () => {
+  if (adminCode()) return load(true);
+
+  const c = prompt("Code admin :");
+  if (!c) return;
+
+  const { error } = await db.rpc("admin_verifier", {
+    p_admin: c.trim()
+  });
+
+  if (error) return handleError(error);
+
+  sessionStorage.setItem("admin", c.trim());
+  load(true);
+};
+
+$("quitAdmin").onclick = () => {
+  sessionStorage.removeItem("admin");
+  $("panel").style.display = "none";
+};
+
+$("adminRows").addEventListener("click", async e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+
+  const tr = btn.closest("tr");
+  const id = Number(tr.dataset.id);
+
+  if (btn.dataset.act === "save") {
+    const { error } = await db.rpc("admin_modifier", {
+      p_admin: adminCode(),
+      p_id: id,
+      p_nom: tr.querySelector(".f-nom").value.trim(),
+      p_motif: tr.querySelector(".f-motif").value.trim(),
+      p_montant: parseFloat(tr.querySelector(".f-montant").value)
+    });
+
+    if (error) return handleError(error);
+  }
+
+  if (btn.dataset.act === "del") {
+    if (!confirm("Supprimer définitivement cette entrée ?")) return;
+
+    const { error } = await db.rpc("admin_supprimer", {
+      p_admin: adminCode(),
+      p_id: id
+    });
+
+    if (error) return handleError(error);
+  }
+
+  load(true);
+});
+
+$("changeCode").onclick = async () => {
+  const n = $("newCode").value.trim();
+  if (!n) return;
+
+  const { error } = await db.rpc("admin_changer_code", {
+    p_admin: adminCode(),
+    p_nouveau: n
+  });
+
+  if (error) return handleError(error);
+
+  localStorage.setItem("code", n);
+  $("newCode").value = "";
+
+  alert("Code d'accès changé. Donnez le nouveau code à vos collègues.");
+};
+
+load();
+setInterval(() => load(false), 10000);
+</script>
+</body>
+</html>
