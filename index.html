@@ -31,7 +31,7 @@
   .badge.cont{background:#7a5a00}
   .badge.del{background:#5a2a2a}
   .panel{border:2px solid #ffd24a;margin-top:28px;display:none}
-  .panel input{padding:6px;min-width:60px;background:#14161c;color:#eee;width:100%}
+  .panel input,.panel select{padding:6px;min-width:60px;background:#14161c;color:#eee;width:100%}
   .panel td{padding:4px}
   .panel .row{display:flex;gap:8px;margin-bottom:12px}
 </style>
@@ -46,8 +46,7 @@
 
 <form id="form">
   <select id="denonciateur" required></select>
-  <input id="nom" list="membres" placeholder="Qui a insulté ?" maxlength="30" required>
-  <datalist id="membres"></datalist>
+  <input id="nom" placeholder="Qui a insulté ?" maxlength="30" required>
   <input id="motif" placeholder="Motif (facultatif)" maxlength="100">
   <select id="montant">
     <option value="0.5">0,50 € (petit mot)</option>
@@ -83,11 +82,25 @@
 
 <div class="panel" id="panel">
   <h2 style="margin-top:0">🔧 Administration</h2>
+
+  <h3>👥 Membres (dénonciateurs)</h3>
+  <div class="row">
+    <input id="newMembre" placeholder="Prénom du nouveau membre" maxlength="30">
+    <button class="save" id="addMembre">Ajouter</button>
+  </div>
+  <div class="row">
+    <select id="delMembre"></select>
+    <button class="x" id="removeMembre">🗑 Retirer ce membre</button>
+  </div>
+
+  <h3>🔑 Code d'accès</h3>
   <div class="row">
     <input id="newCode" placeholder="Nouveau code d'accès commun">
     <button class="save" id="changeCode">Changer</button>
     <button class="grey" id="quitAdmin">Quitter</button>
   </div>
+
+  <h3>📝 Entrées</h3>
   <small>Modifier une ligne la marque « modifié admin ». Supprimer la barre sans l'effacer (♻️ pour restaurer).</small>
   <div class="wrap">
   <table style="padding:0;margin-top:8px">
@@ -102,7 +115,6 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const SUPABASE_URL = "https://ttypjmxaapurhqjdyfhq.supabase.co";
 const SUPABASE_KEY = "sb_publishable_bZk4-Z5VMTjy52J5ZWkwyg_VPHnuT8T";
-const MEMBRES = ["Samuel", "Micha", "Lucie", "Johanne", "Alexandre"];
 
 const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
@@ -114,6 +126,7 @@ const fmt = d => d ? new Date(d).toLocaleString("fr-FR",{
   hour:"2-digit", minute:"2-digit"}) : "";
 
 let showAll = false;
+let MEMBRES = [];
 
 const getCode = () => {
   let c = localStorage.getItem("code");
@@ -133,12 +146,20 @@ function handleError(error) {
   alert(error.message);
 }
 
-function initMembres() {
-  $("denonciateur").innerHTML = `<option value="" disabled selected>Qui dénonce ?</option>` +
-    MEMBRES.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
-  $("membres").innerHTML = MEMBRES.map(n => `<option value="${esc(n)}">`).join("");
-  const saved = localStorage.getItem("denonciateur");
-  if (saved && MEMBRES.includes(saved)) $("denonciateur").value = saved;
+async function loadMembres() {
+  const { data, error } = await db.from("membres").select("nom");
+  if (error) return console.error(error);
+
+  MEMBRES = data.map(m => m.nom)
+    .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
+
+  const den = $("denonciateur").value || localStorage.getItem("denonciateur") || "";
+  const opts = MEMBRES.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+
+  $("denonciateur").innerHTML = `<option value="" disabled selected>Qui dénonce ?</option>` + opts;
+  $("delMembre").innerHTML = opts;
+
+  if (MEMBRES.includes(den)) $("denonciateur").value = den;
 }
 
 async function remove(id) {
@@ -314,6 +335,23 @@ $("adminRows").addEventListener("click", async e => {
   load(true);
 });
 
+$("addMembre").onclick = async () => {
+  const nom = $("newMembre").value.trim();
+  if (!nom) return;
+  const { error } = await db.rpc("admin_ajouter_membre", { p_admin: adminCode(), p_nom: nom });
+  if (error) return handleError(error);
+  $("newMembre").value = "";
+  await loadMembres();
+};
+
+$("removeMembre").onclick = async () => {
+  const nom = $("delMembre").value;
+  if (!nom || !confirm(`Retirer ${nom} de la liste ? Ses anciennes lignes restent visibles.`)) return;
+  const { error } = await db.rpc("admin_supprimer_membre", { p_admin: adminCode(), p_nom: nom });
+  if (error) return handleError(error);
+  await loadMembres();
+};
+
 $("changeCode").onclick = async () => {
   const n = $("newCode").value.trim(); if (!n) return;
   const { error } = await db.rpc("admin_changer_code", { p_admin: adminCode(), p_nouveau: n });
@@ -323,7 +361,7 @@ $("changeCode").onclick = async () => {
   alert("Code d'accès changé. Donne le nouveau code à tout le monde.");
 };
 
-initMembres();
+await loadMembres();
 load();
 setInterval(() => load(false), 10000);
 </script>
