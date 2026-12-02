@@ -7,9 +7,12 @@
 <style>
   body{font-family:system-ui,sans-serif;background:#14161c;color:#eee;max-width:900px;margin:0 auto;padding:20px}
   h1{text-align:center}
-  .total{text-align:center;font-size:2.2em;color:#ffd24a;margin:10px 0 24px}
-  form,table,.panel{background:#1f232d;border-radius:12px;padding:14px;width:100%;box-sizing:border-box}
+  .total{text-align:center;font-size:2.2em;color:#ffd24a;margin:10px 0 4px}
+  .periodeLabel{text-align:center;color:#999;font-size:.85em;margin-bottom:20px}
+  form,table,.panel,.filters{background:#1f232d;border-radius:12px;padding:14px;width:100%;box-sizing:border-box}
   form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .filters label{color:#999;font-size:.85em}
   input,select,button{padding:10px;border-radius:8px;border:0;font-size:1em}
   input,select{flex:1;min-width:110px}
   button{background:#ff4d4d;color:#fff;cursor:pointer;font-weight:bold}
@@ -25,6 +28,11 @@
   .wrap{overflow-x:auto}
   .top{display:flex;justify-content:space-between}
   .top button{background:none;color:#888;font-size:.8em;padding:0}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  .card{background:#1f232d;border-radius:12px;padding:12px}
+  .card .l{color:#999;font-size:.78em}
+  .card .v{font-size:1.25em;font-weight:bold;margin-top:4px}
+  .card .s2{color:#999;font-size:.78em;margin-top:2px}
   tr.del td.s{text-decoration:line-through;opacity:.45}
   .badge{display:inline-block;font-size:.75em;border-radius:6px;padding:2px 6px;margin:0 4px 4px 0;background:#3a4152}
   .badge.mod{background:#3b3a7a}
@@ -43,6 +51,7 @@
 </div>
 <h1>🤬 Cagnotte à insultes</h1>
 <div class="total" id="total">0 €</div>
+<div class="periodeLabel" id="periodeLabel">Toute la période</div>
 
 <form id="form">
   <select id="denonciateur" required></select>
@@ -57,6 +66,27 @@
   <button type="submit">Ajouter</button>
 </form>
 <button class="undo" id="undo" disabled>↩️ Annuler ma dernière entrée</button>
+
+<h2 style="margin-top:0">📅 Période</h2>
+<div class="filters">
+  <select id="periode">
+    <option value="all">Tout</option>
+    <option value="today">Aujourd'hui</option>
+    <option value="7">7 derniers jours</option>
+    <option value="week">Cette semaine</option>
+    <option value="30">30 derniers jours</option>
+    <option value="month">Ce mois-ci</option>
+    <option value="custom">Dates personnalisées</option>
+  </select>
+  <span id="customDates" style="display:none;gap:8px;flex-wrap:wrap;align-items:center">
+    <label>Du <input type="date" id="dFrom"></label>
+    <label>au <input type="date" id="dTo"></label>
+  </span>
+</div>
+<small>Le filtre s'applique au total, aux statistiques, aux classements et à l'historique.</small>
+
+<h2>📊 Statistiques</h2>
+<div class="stats" id="stats"></div>
 
 <h2>🏆 Classement général</h2>
 <table>
@@ -110,7 +140,7 @@
   </div>
 
   <h3>📝 Entrées</h3>
-  <small>Modifier une ligne la marque « modifié admin ». 🗑 barre la ligne sans l'effacer, ♻️ la restaure, 🔥 l'efface définitivement.</small>
+  <small>Modifier une ligne la marque « modifié admin ». 🗑 barre la ligne sans l'effacer, ♻️ la restaure, 🔥 l'efface définitivement. Le panneau montre toujours toutes les périodes.</small>
   <div class="wrap">
   <table style="padding:0;margin-top:8px">
     <thead><tr><th>Insulté</th><th>Motif</th><th>€</th><th>Dénonciateur</th><th>Statut</th><th></th></tr></thead>
@@ -133,6 +163,7 @@ const eur = n => Number(n).toLocaleString("fr-FR",{style:"currency",currency:"EU
 const fmt = d => d ? new Date(d).toLocaleString("fr-FR",{
   timeZone:"Europe/Paris", day:"2-digit", month:"2-digit", year:"2-digit",
   hour:"2-digit", minute:"2-digit"}) : "";
+const dayKey = d => new Date(d).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
 
 let showAll = false;
 let MEMBRES = [];
@@ -153,6 +184,64 @@ function handleError(error) {
     $("panel").style.display = "none";
   }
   alert(error.message);
+}
+
+function getRange() {
+  const p = $("periode").value, now = new Date();
+  const sod = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  let s = null, e = null;
+  if (p === "today") s = sod(now);
+  else if (p === "7") { s = sod(now); s.setDate(s.getDate() - 6); }
+  else if (p === "week") { s = sod(now); s.setDate(s.getDate() - ((s.getDay() + 6) % 7)); }
+  else if (p === "30") { s = sod(now); s.setDate(s.getDate() - 29); }
+  else if (p === "month") s = new Date(now.getFullYear(), now.getMonth(), 1);
+  else if (p === "custom") {
+    if ($("dFrom").value) s = new Date($("dFrom").value + "T00:00:00");
+    if ($("dTo").value) e = new Date($("dTo").value + "T23:59:59.999");
+  }
+  return [s, e];
+}
+
+function periodeLabel() {
+  const p = $("periode").value;
+  if (p !== "custom") return $("periode").selectedOptions[0].textContent;
+  const f = $("dFrom").value, t = $("dTo").value;
+  const d = x => new Date(x + "T00:00:00").toLocaleDateString("fr-FR");
+  if (f && t) return `Du ${d(f)} au ${d(t)}`;
+  if (f) return `Depuis le ${d(f)}`;
+  if (t) return `Jusqu'au ${d(t)}`;
+  return "Tout";
+}
+
+function renderStats(actives, filtered, map, bal) {
+  const nb = actives.length;
+  const total = actives.reduce((s, r) => s + Number(r.montant), 0);
+
+  const days = {};
+  for (const r of actives) {
+    const k = dayKey(r.created_at);
+    days[k] ??= { n: 0, sum: 0 };
+    days[k].n++; days[k].sum += Number(r.montant);
+  }
+  const bestDay = Object.entries(days).sort((a, b) => b[1].sum - a[1].sum)[0];
+  const topIns = Object.values(map).sort((a, b) => b.sum - a.sum)[0];
+  const topBal = Object.values(bal).sort((a, b) => b.count - a.count || b.sum - a.sum)[0];
+  const biggest = actives.reduce((m, r) => (!m || Number(r.montant) > Number(m.montant)) ? r : m, null);
+  const contested = filtered.filter(r => r.conteste && !r.supprime).length;
+  const deleted = filtered.filter(r => r.supprime).length;
+
+  const cards = [
+    ["Total", eur(total), `${nb} insulte${nb > 1 ? "s" : ""}`],
+    ["Moyenne par insulte", nb ? eur(total / nb) : "—", ""],
+    ["Jour le plus chargé", bestDay ? bestDay[0] : "—", bestDay ? `${eur(bestDay[1].sum)} · ${bestDay[1].n} insulte(s)` : ""],
+    ["N°1 insulté", topIns ? esc(topIns.nom) : "—", topIns ? `${eur(topIns.sum)} · ${topIns.count} fois` : ""],
+    ["N°1 balance", topBal ? esc(topBal.nom) : "—", topBal ? `${topBal.count} dénonciation(s)` : ""],
+    ["Plus grosse insulte", biggest ? eur(biggest.montant) : "—", biggest ? `${esc(biggest.nom)} · ${fmt(biggest.created_at)}` : ""],
+    ["Contestées", String(contested), "en attente de décision"],
+    ["Supprimées / annulées", String(deleted), "ne comptent pas"]
+  ];
+  $("stats").innerHTML = cards.map(c =>
+    `<div class="card"><div class="l">${c[0]}</div><div class="v">${c[1]}</div><div class="s2">${c[2]}</div></div>`).join("");
 }
 
 async function loadMembres() {
@@ -229,7 +318,12 @@ async function load(force = false) {
     .select("*").order("created_at", { ascending: false }).limit(5000);
   if (error) return console.error(error);
 
-  const actives = data.filter(r => !r.supprime);
+  const [from, to] = getRange();
+  const filtered = data.filter(r => {
+    const t = new Date(r.created_at);
+    return (!from || t >= from) && (!to || t <= to);
+  });
+  const actives = filtered.filter(r => !r.supprime);
   const medals = ["🥇", "🥈", "🥉"];
 
   $("noms").innerHTML = [...new Set(
@@ -245,6 +339,7 @@ async function load(force = false) {
     map[key].count++; map[key].sum += Number(r.montant); total += Number(r.montant);
   }
   $("total").textContent = eur(total);
+  $("periodeLabel").textContent = periodeLabel();
   $("scores").innerHTML = Object.values(map).sort((a, b) => b.sum - a.sum)
     .map((p, i) => `<tr><td>${medals[i] ?? i + 1}</td><td>${esc(p.nom)}</td><td>${p.count}</td><td>${eur(p.sum)}</td></tr>`).join("");
 
@@ -258,8 +353,10 @@ async function load(force = false) {
   $("balances").innerHTML = Object.values(bal).sort((a, b) => b.count - a.count || b.sum - a.sum)
     .map((p, i) => `<tr><td>${medals[i] ?? i + 1}</td><td>${esc(p.nom)}</td><td>${p.count}</td><td>${eur(p.sum)}</td></tr>`).join("");
 
+  renderStats(actives, filtered, map, bal);
+
   const now = Date.now();
-  $("recent").innerHTML = data.slice(0, showAll ? 500 : 15).map(r => {
+  $("recent").innerHTML = filtered.slice(0, showAll ? 500 : 15).map(r => {
     const del = r.supprime;
     const ok = !del && now - new Date(r.created_at).getTime() < 10 * 60 * 1000;
     return `<tr class="${del ? "del" : ""}">
@@ -272,16 +369,23 @@ async function load(force = false) {
         ${ok ? `<button class="x" data-a="undo" data-id="${r.id}" title="Annuler">✖</button>` : ""}
         ${!del && !r.conteste ? `<button class="x" data-a="contest" data-id="${r.id}" title="Contester">⚖️</button>` : ""}
       </td></tr>`;
-  }).join("");
+  }).join("") || `<tr><td colspan="6" class="sub">Aucune entrée sur cette période.</td></tr>`;
   $("more").textContent = showAll ? "Réduire l'historique" : "Afficher tout l'historique";
 
-  const ids = new Set(actives.map(r => r.id));
+  const ids = new Set(data.filter(r => !r.supprime).map(r => r.id));
   const valid = mine().filter(id => ids.has(id));
   saveMine(valid);
   $("undo").disabled = valid.length === 0;
 
   if (adminCode() && (force || !$("panel").contains(document.activeElement))) renderAdmin(data);
 }
+
+$("periode").addEventListener("change", () => {
+  $("customDates").style.display = $("periode").value === "custom" ? "flex" : "none";
+  load(true);
+});
+$("dFrom").addEventListener("change", () => load(true));
+$("dTo").addEventListener("change", () => load(true));
 
 $("recent").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
