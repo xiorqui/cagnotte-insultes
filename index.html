@@ -93,6 +93,15 @@
     <button class="x" id="removeMembre">🗑 Retirer ce membre</button>
   </div>
 
+  <h3>✏️ Renommer un alias partout</h3>
+  <div class="row">
+    <input id="renAncien" list="noms" placeholder="Ancien nom (ex. Samuel)" maxlength="30">
+    <input id="renNouveau" placeholder="Nouveau nom (ex. Sam)" maxlength="30">
+    <button class="save" id="renameBtn">Renommer</button>
+  </div>
+  <datalist id="noms"></datalist>
+  <small>Change le nom dans la liste des membres et dans tout l'historique (insulté et dénonciateur). Si le nouveau nom existe déjà, les deux sont fusionnés.</small>
+
   <h3>🔑 Code d'accès</h3>
   <div class="row">
     <input id="newCode" placeholder="Nouveau code d'accès commun">
@@ -222,6 +231,12 @@ async function load(force = false) {
 
   const actives = data.filter(r => !r.supprime);
   const medals = ["🥇", "🥈", "🥉"];
+
+  $("noms").innerHTML = [...new Set(
+      data.flatMap(r => [r.nom, r.denonciateur]).filter(Boolean).map(s => s.trim())
+    )]
+    .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }))
+    .map(n => `<option value="${esc(n)}">`).join("");
 
   const map = {}; let total = 0;
   for (const r of actives) {
@@ -358,6 +373,21 @@ $("removeMembre").onclick = async () => {
   const { error } = await db.rpc("admin_supprimer_membre", { p_admin: adminCode(), p_nom: nom });
   if (error) return handleError(error);
   await loadMembres();
+};
+
+$("renameBtn").onclick = async () => {
+  const a = $("renAncien").value.trim();
+  const n = $("renNouveau").value.trim();
+  if (!a || !n) return alert("Renseigne l'ancien et le nouveau nom.");
+  if (!confirm(`Renommer « ${a} » en « ${n} » partout ?`)) return;
+  const { data, error } = await db.rpc("admin_renommer", {
+    p_admin: adminCode(), p_ancien: a, p_nouveau: n
+  });
+  if (error) return handleError(error);
+  $("renAncien").value = ""; $("renNouveau").value = "";
+  await loadMembres();
+  await load(true);
+  alert(`${data} champ(s) mis à jour.`);
 };
 
 $("changeCode").onclick = async () => {
