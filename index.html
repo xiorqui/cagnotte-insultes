@@ -46,7 +46,7 @@
 
 <form id="form">
   <select id="denonciateur" required></select>
-  <input id="nom" placeholder="Qui a insulté ?" maxlength="30" required>
+  <select id="nom" required></select>
   <input id="motif" placeholder="Motif (facultatif)" maxlength="100">
   <select id="montant">
     <option value="0.5">0,50 € (petit mot)</option>
@@ -83,9 +83,9 @@
 <div class="panel" id="panel">
   <h2 style="margin-top:0">🔧 Administration</h2>
 
-  <h3>👥 Membres (dénonciateurs)</h3>
+  <h3>👥 Membres (alias)</h3>
   <div class="row">
-    <input id="newMembre" placeholder="Prénom du nouveau membre" maxlength="30">
+    <input id="newMembre" placeholder="Nouvel alias" maxlength="30">
     <button class="save" id="addMembre">Ajouter</button>
   </div>
   <div class="row">
@@ -154,12 +154,15 @@ async function loadMembres() {
     .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
 
   const den = $("denonciateur").value || localStorage.getItem("denonciateur") || "";
+  const nom = $("nom").value || "";
   const opts = MEMBRES.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
 
   $("denonciateur").innerHTML = `<option value="" disabled selected>Qui dénonce ?</option>` + opts;
+  $("nom").innerHTML = `<option value="" disabled selected>Qui a insulté ?</option>` + opts;
   $("delMembre").innerHTML = opts;
 
   if (MEMBRES.includes(den)) $("denonciateur").value = den;
+  if (MEMBRES.includes(nom)) $("nom").value = nom;
 }
 
 async function remove(id) {
@@ -172,7 +175,7 @@ async function remove(id) {
 
 async function contester(id) {
   const code = getCode(); if (!code) return;
-  const par = (prompt("Ton prénom :", $("denonciateur").value || "") || "").trim();
+  const par = (prompt("Ton alias :", $("denonciateur").value || "") || "").trim();
   if (!par) return;
   const motif = (prompt("Pourquoi contestes-tu cette insulte ?") || "").trim();
   if (!motif) return;
@@ -280,11 +283,11 @@ $("denonciateur").addEventListener("change", e =>
 $("form").addEventListener("submit", async e => {
   e.preventDefault();
   const den = $("denonciateur").value;
-  const nom = $("nom").value.trim();
+  const nom = $("nom").value;
   const motif = $("motif").value.trim();
   const montant = parseFloat($("montant").value);
   if (!den) return alert("Choisis qui dénonce.");
-  if (!nom) return;
+  if (!nom) return alert("Choisis qui a insulté.");
   const code = getCode(); if (!code) return;
 
   const { data, error } = await db.rpc("ajouter_insulte", {
@@ -293,7 +296,7 @@ $("form").addEventListener("submit", async e => {
   if (error) return handleError(error);
 
   saveMine([...mine(), data]);
-  $("nom").value = ""; $("motif").value = "";
+  $("nom").selectedIndex = 0; $("motif").value = "";
   load(true);
 });
 
