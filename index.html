@@ -101,7 +101,7 @@
   </div>
 
   <h3>📝 Entrées</h3>
-  <small>Modifier une ligne la marque « modifié admin ». Supprimer la barre sans l'effacer (♻️ pour restaurer).</small>
+  <small>Modifier une ligne la marque « modifié admin ». 🗑 barre la ligne sans l'effacer, ♻️ la restaure, 🔥 l'efface définitivement.</small>
   <div class="wrap">
   <table style="padding:0;margin-top:8px">
     <thead><tr><th>Insulté</th><th>Motif</th><th>€</th><th>Dénonciateur</th><th>Statut</th><th></th></tr></thead>
@@ -203,9 +203,10 @@ function renderAdmin(data) {
       <td>${statut(r)}<div class="sub">${fmt(r.created_at)}</div></td>
       <td style="white-space:nowrap">
         ${r.supprime
-          ? `<button class="save" data-act="restore">♻️</button>`
-          : `<button class="save" data-act="save">💾</button>
-             <button class="x" data-act="del">🗑</button>`}
+          ? `<button class="save" data-act="restore" title="Restaurer">♻️</button>
+             <button class="x" data-act="purge" title="Supprimer définitivement">🔥</button>`
+          : `<button class="save" data-act="save" title="Enregistrer">💾</button>
+             <button class="x" data-act="del" title="Supprimer (barrer)">🗑</button>`}
         ${r.conteste && !r.supprime ? `<button class="warn" data-act="reject" title="Rejeter la contestation">↩️</button>` : ""}
       </td></tr>`;
   }).join("");
@@ -330,6 +331,10 @@ $("adminRows").addEventListener("click", async e => {
   } else if (btn.dataset.act === "reject") {
     if (!confirm("Rejeter la contestation ? L'entrée reste valide.")) return;
     res = await db.rpc("admin_rejeter_contestation", { p_admin: a, p_id: id });
+  } else if (btn.dataset.act === "purge") {
+    const rep = prompt("Suppression DÉFINITIVE, impossible à annuler.\nTape ok pour confirmer :");
+    if ((rep || "").trim().toLowerCase() !== "ok") return;
+    res = await db.rpc("admin_purger", { p_admin: a, p_id: id });
   }
   if (res?.error) return handleError(res.error);
   load(true);
